@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated SuperDay user profile with mobile login credentials, wallet balance, commission, and referral totals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Verified Google account email." },
+        "mobileNumber": { "type": "string", "description": "10-digit mobile number for SuperDay login." },
+        "passwordHash": { "type": "string", "description": "Salted SHA-256 hash of user password." },
+        "passwordSalt": { "type": "string", "description": "Hex random salt for password hashing." },
+        "balance": { "type": "integer", "description": "Current wallet balance in INR." },
+        "totalDeposited": { "type": "integer", "description": "Cumulative approved deposits in INR." },
+        "totalCommission": { "type": "integer", "description": "Cumulative 8% deposit commissions earned in INR." },
+        "totalWithdrawn": { "type": "integer", "description": "Cumulative approved withdrawals in INR." },
+        "referralCode": { "type": "string", "description": "Unique referral code for inviting others." },
+        "referredByCode": { "type": "string", "description": "Optional referral code entered during registration." },
+        "referralEarnings": { "type": "integer", "description": "Total referral earnings in INR." },
+        "referralCount": { "type": "integer", "description": "Number of referred users." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of registration." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": [
+        "userId", "displayName", "email", "mobileNumber", "passwordHash", "passwordSalt",
+        "balance", "totalDeposited", "totalCommission", "totalWithdrawn",
+        "referralCode", "referralEarnings", "referralCount", "createdAt", "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "User-scoped transaction history entry for deposits, commissions, withdrawals, and referrals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["deposit", "commission", "withdrawal", "referral"] },
+        "amount": { "type": "integer" },
+        "commissionAmount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "referenceCode": { "type": "string" },
+        "note": { "type": "string" },
+        "otpVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "type", "amount", "commissionAmount", "status",
+        "referenceCode", "note", "otpVerified", "createdAt", "updatedAt"
+      ]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Deposit request (10,000 to 100,000 INR) with 8% commission and UPI UTR submitted for admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "userName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "commission": { "type": "integer" },
+        "totalCredit": { "type": "integer" },
+        "upiId": { "type": "string" },
+        "utrNumber": { "type": "string" },
+        "otpVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "userTxId": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "mobileNumber", "userName", "amount", "commission", "totalCredit",
+        "upiId", "utrNumber", "otpVerified", "status", "userTxId", "createdAt", "updatedAt"
+      ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Withdrawal request (1,000 to 100,000 INR) sent to the admin approval queue.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "userName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "payoutDestination": { "type": "string" },
+        "otpVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "userTxId": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "mobileNumber", "userName", "amount", "payoutDestination",
+        "otpVerified", "status", "userTxId", "createdAt", "updatedAt"
+      ]
+    },
+    "LivePoolSummary": {
+      "title": "LivePoolSummary",
+      "description": "Shared aggregate statistics for the SuperDay Live Pool.",
+      "type": "object",
+      "properties": {
+        "poolName": { "type": "string" },
+        "totalPoolAmount": { "type": "integer" },
+        "totalCommissionPaid": { "type": "integer" },
+        "activeContributors": { "type": "integer" },
+        "commissionRatePercent": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "poolName", "totalPoolAmount", "totalCommissionPaid",
+        "activeContributors", "commissionRatePercent", "updatedAt"
+      ]
+    },
+    "LiveFeedItem": {
+      "title": "LiveFeedItem",
+      "description": "Anonymized live deposit and credit ticker entry with masked phone number.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "maskedPhone": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["deposit_pending", "deposit_approved", "withdrawal_pending", "withdrawal_approved"] },
+        "amount": { "type": "integer" },
+        "commission": { "type": "integer" },
+        "label": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "maskedPhone", "eventType", "amount",
+        "commission", "label", "visibility", "createdAt"
+      ]
+    },
+    "ReferralCodeEntry": {
+      "title": "ReferralCodeEntry",
+      "description": "Non-PII lookup mapping a SuperDay referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "referralCode", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user wallet profile, mobile login hash, and referral totals."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Per-user transaction ledger."
+    },
+    "/depositRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "Deposit queue reviewed by Admin."
+    },
+    "/withdrawalRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Withdrawal queue reviewed by Admin."
+    },
+    "/livePool/{poolId}": {
+      "schema": { "$ref": "#/entities/LivePoolSummary" },
+      "description": "Live Pool aggregate metrics."
+    },
+    "/liveFeed/{feedId}": {
+      "schema": { "$ref": "#/entities/LiveFeedItem" },
+      "description": "Anonymized live deposit and credit scrolling ticker items."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeEntry" },
+      "description": "Non-PII lookup index for referral codes."
+    }
+  }
+}

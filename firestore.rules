@@ -1,0 +1,361 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          'email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          request.auth.token.email == "vs1089236@gmail.com"
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.mobileNumber is string && data.mobileNumber.matches('^[0-9]{10}$') &&
+             data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 128 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 64 &&
+             data.balance is int && data.balance >= 0 && data.balance <= 100000000 &&
+             data.totalDeposited is int && data.totalDeposited >= 0 && data.totalDeposited <= 100000000 &&
+             data.totalCommission is int && data.totalCommission >= 0 && data.totalCommission <= 100000000 &&
+             data.totalWithdrawn is int && data.totalWithdrawn >= 0 && data.totalWithdrawn <= 100000000 &&
+             data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20 &&
+             (!('referredByCode' in data) || data.referredByCode == null || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
+             data.referralEarnings is int && data.referralEarnings >= 0 && data.referralEarnings <= 100000000 &&
+             data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['deposit', 'commission', 'withdrawal', 'referral'] &&
+             data.amount is int && data.amount >= 1 && data.amount <= 10000000 &&
+             data.commissionAmount is int && data.commissionAmount >= 0 && data.commissionAmount <= 1000000 &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.referenceCode is string && data.referenceCode.size() <= 120 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.otpVerified is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDepositRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.mobileNumber is string && data.mobileNumber.matches('^[0-9]{10}$') &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+             data.amount is int && data.amount >= 10000 && data.amount <= 100000 &&
+             data.commission is int && data.commission == (data.amount * 8) / 100 &&
+             data.totalCredit is int && data.totalCredit == data.amount + data.commission &&
+             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 80 &&
+             data.utrNumber is string && data.utrNumber.size() >= 6 && data.utrNumber.size() <= 40 &&
+             data.otpVerified is bool && data.otpVerified == true &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.userTxId is string && data.userTxId.size() >= 1 && data.userTxId.size() <= 128 &&
+             (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawalRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.mobileNumber is string && data.mobileNumber.matches('^[0-9]{10}$') &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+             data.amount is int && data.amount >= 1000 && data.amount <= 100000 &&
+             data.payoutDestination is string && data.payoutDestination.size() >= 4 && data.payoutDestination.size() <= 120 &&
+             data.otpVerified is bool && data.otpVerified == true &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.userTxId is string && data.userTxId.size() >= 1 && data.userTxId.size() <= 128 &&
+             (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLivePool(data) {
+      return data.poolName is string && data.poolName.size() >= 1 && data.poolName.size() <= 60 &&
+             data.totalPoolAmount is int && data.totalPoolAmount >= 0 && data.totalPoolAmount <= 1000000000 &&
+             data.totalCommissionPaid is int && data.totalCommissionPaid >= 0 && data.totalCommissionPaid <= 1000000000 &&
+             data.activeContributors is int && data.activeContributors >= 0 && data.activeContributors <= 10000000 &&
+             data.commissionRatePercent is int && data.commissionRatePercent == 8 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveFeed(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.maskedPhone is string && data.maskedPhone.size() >= 4 && data.maskedPhone.size() <= 20 &&
+             data.eventType in ['deposit_pending', 'deposit_approved', 'withdrawal_pending', 'withdrawal_approved'] &&
+             data.amount is int && data.amount >= 1 && data.amount <= 1000000 &&
+             data.commission is int && data.commission >= 0 && data.commission <= 100000 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- ADMIN REGISTRY ---
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- USERS COLLECTION ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email', 'mobileNumber', 'passwordHash', 'passwordSalt',
+                         'balance', 'totalDeposited', 'totalCommission', 'totalWithdrawn',
+                         'referralCode', 'referralEarnings', 'referralCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'mobileNumber', 'passwordHash', 'passwordSalt',
+                         'balance', 'totalDeposited', 'totalCommission', 'totalWithdrawn',
+                         'referralCode', 'referredByCode', 'referralEarnings', 'referralCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().balance == 0 &&
+                       incoming().totalDeposited == 0 &&
+                       incoming().totalCommission == 0 &&
+                       incoming().totalWithdrawn == 0 &&
+                       incoming().referralEarnings == 0 &&
+                       incoming().referralCount == 0 &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().referralCode == existing().referralCode && (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'balance', 'totalDeposited', 'totalCommission', 'totalWithdrawn',
+                             'referralEarnings', 'referralCount', 'updatedAt'
+                           ])
+                         ) || (
+                           isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'mobileNumber', 'passwordHash', 'passwordSalt', 'referredByCode', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if false;
+
+      // --- USER TRANSACTIONS SUBCOLLECTION ---
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(transactionId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'type', 'amount', 'commissionAmount', 'status',
+                           'referenceCode', 'note', 'otpVerified', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'type', 'amount', 'commissionAmount', 'status',
+                           'referenceCode', 'note', 'otpVerified', 'createdAt', 'updatedAt'
+                         ]) &&
+                         (
+                           isAdmin() ||
+                           (incoming().status == 'pending' && incoming().type in ['deposit', 'withdrawal'] && incoming().otpVerified == true)
+                         ) &&
+                         isValidTransaction(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(transactionId) &&
+                         isAdmin() &&
+                         isValidTransaction(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // --- DEPOSIT REQUESTS QUEUE ---
+    match /depositRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'userId', 'mobileNumber', 'userName', 'amount', 'commission', 'totalCredit',
+                         'upiId', 'utrNumber', 'otpVerified', 'status', 'userTxId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'mobileNumber', 'userName', 'amount', 'commission', 'totalCredit',
+                         'upiId', 'utrNumber', 'otpVerified', 'status', 'userTxId', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDepositRequest(incoming()) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidDepositRequest(incoming()) &&
+                       isAdmin() &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['approved', 'rejected'] &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- WITHDRAWAL REQUESTS QUEUE ---
+    match /withdrawalRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'userId', 'mobileNumber', 'userName', 'amount', 'payoutDestination',
+                         'otpVerified', 'status', 'userTxId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'mobileNumber', 'userName', 'amount', 'payoutDestination',
+                         'otpVerified', 'status', 'userTxId', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWithdrawalRequest(incoming()) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().amount;
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidWithdrawalRequest(incoming()) &&
+                       isAdmin() &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['approved', 'rejected'] &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- LIVE POOL AGGREGATE ---
+    match /livePool/{poolId} {
+      allow get: if isSignedIn() && isValidId(poolId);
+      allow list: if isSignedIn() && existing().commissionRatePercent == 8;
+
+      allow create: if isSignedIn() &&
+                       isValidId(poolId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll([
+                         'poolName', 'totalPoolAmount', 'totalCommissionPaid',
+                         'activeContributors', 'commissionRatePercent', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'poolName', 'totalPoolAmount', 'totalCommissionPaid',
+                         'activeContributors', 'commissionRatePercent', 'updatedAt'
+                       ]) &&
+                       isValidLivePool(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(poolId) &&
+                       isAdmin() &&
+                       isValidLivePool(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'poolName', 'totalPoolAmount', 'totalCommissionPaid',
+                         'activeContributors', 'commissionRatePercent', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // --- LIVE DEPOSIT & CREDIT TICKER FEED ---
+    match /liveFeed/{feedId} {
+      allow get: if isSignedIn() && isValidId(feedId);
+      allow list: if isSignedIn() && existing().visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(feedId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'maskedPhone', 'eventType', 'amount',
+                         'commission', 'label', 'visibility', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'maskedPhone', 'eventType', 'amount',
+                         'commission', 'label', 'visibility', 'createdAt'
+                       ]) &&
+                       isValidLiveFeed(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (incoming().userId == request.auth.uid && incoming().eventType in ['deposit_pending', 'withdrawal_pending'])
+                       );
+
+      allow update, delete: if false;
+    }
+
+    // --- REFERRAL CODES LOOKUP (NON-PII) ---
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(code) &&
+                       code.size() >= 4 && code.size() <= 20 &&
+                       incoming().keys().hasAll(['ownerUid', 'referralCode', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'referralCode', 'createdAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().referralCode == code &&
+                       isValidTimestamp(incoming().createdAt);
+
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "SuperDay",
+  "description": "SuperDay wallet, live deposit pool, UPI QR deposits with 8% commission, referral earnings, OTP-verified transactions, withdrawals, and admin approval panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
